@@ -23,6 +23,7 @@ import {
 import { signOut } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/primitives";
+import { LeLogo } from "@/components/ui/LeLogo";
 
 const NAV_ITEMS = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -74,9 +75,7 @@ export function WorkspaceShell({
       {/* Fixed Left Sidebar */}
       <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r bg-[var(--bg-surface)]">
         <div className="flex h-13 items-center gap-2.5 border-b px-4">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--accent-primary)] text-xs font-bold text-white">
-            OS
-          </div>
+          <LeLogo className="h-7 w-7 shrink-0" />
           <div>
             <div className="text-sm font-semibold leading-none">LE OS</div>
             <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
