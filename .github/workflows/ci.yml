@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: learning_os
+          POSTGRES_PASSWORD: local_dev_password
+          POSTGRES_DB: learning_os
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U learning_os -d learning_os"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://learning_os:local_dev_password@localhost:5432/learning_os
+      BETTER_AUTH_SECRET: ci-only-secret-not-for-production-0123456789abcdef0123456789
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      TOKEN_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm db:migrate
+      - name: Unit and database integration tests
+        run: RUN_DB_INTEGRATION_TESTS=1 pnpm test
+      - run: pnpm build

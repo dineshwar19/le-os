@@ -1,0 +1,10 @@
+import { NextResponse } from "next/server";
+import { requireUser } from "@/server/core/auth";
+import { withApi } from "@/server/core/api";
+import { retryFailedSync } from "@/server/modules/github/github.service";
+
+export const POST = withApi(async (_: Request, { params }: { params: Promise<{ id: string }> }) => {
+  const ctx = await requireUser();
+  const { id } = await params;
+  return NextResponse.json({ data: await retryFailedSync(ctx, id) });
+});

@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798311173923,
+      "tag": "0000_complete_black_crow",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798311794200,
+      "tag": "0001_supabase_public_schema_lockdown",
+      "breakpoints": true
+    }
+  ]
+}

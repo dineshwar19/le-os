@@ -1,0 +1,13 @@
+# Keep secrets, local state and build output out of the build context and image layers.
+node_modules
+.next
+out
+coverage
+*.log
+.git
+.DS_Store
+.env
+.env.*
+!.env.example
+tsconfig.tsbuildinfo
+.claude
