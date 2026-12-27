@@ -16,6 +16,7 @@ import { computeElapsedSeconds } from "@/server/modules/sessions/timer";
 import type { UserScope } from "@/server/core/scope";
 import { addDaysToKey, resolveTimeZone, toDateKey, weekdayLabel } from "@/lib/time";
 import { calculateSustainableStreak } from "./streak";
+import { cachedForUser } from "@/server/core/cache";
 
 export type { UserScope } from "@/server/core/scope";
 
@@ -228,6 +229,11 @@ export async function getDashboardAndAnalytics(ctx: UserScope, timeZone?: string
     restDays: userRestDays,
   };
 }
+
+/** Dashboard and analytics, cached per user and time zone. Cleared by any write (see withApi). */
+export const getDashboardCached = cachedForUser("dashboard", (userId: string, timeZone: string) =>
+  getDashboardAndAnalytics({ userId }, timeZone)
+);
 
 export async function updateHabitSettings(
   ctx: UserScope,

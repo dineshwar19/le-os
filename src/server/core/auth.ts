@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { db } from "./db";
 import * as schema from "@/server/db/schema";
 import { UnauthorizedError } from "./errors";
+import { noteRequestUser } from "./request-context";
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -53,6 +54,7 @@ export async function requireUser(): Promise<RequestContext> {
     throw new UnauthorizedError();
   }
 
+  noteRequestUser(session.user.id);
   return {
     userId: session.user.id,
     email: session.user.email,
