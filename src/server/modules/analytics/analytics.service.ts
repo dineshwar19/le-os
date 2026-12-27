@@ -31,7 +31,19 @@ export async function getDashboardAndAnalytics(ctx: UserScope, timeZone?: string
   const historyStart = new Date(now.getTime() - HISTORY_DAYS * 24 * 60 * 60 * 1000);
   const historyKey = addDaysToKey(today, -HISTORY_DAYS);
 
-  const [user, paths, goals, statusCounts, recentChunks, completedRecently, sessions] = await Promise.all([
+  const [
+    user,
+    paths,
+    goals,
+    statusCounts,
+    recentChunks,
+    completedRecently,
+    sessions,
+    dueFlashcardsRow,
+    dueTopicsRow,
+    quizStats,
+    userRestDays,
+  ] = await Promise.all([
     db
       .select({
         dailyTargetMinutes: users.dailyTargetMinutes,
@@ -77,9 +89,6 @@ export async function getDashboardAndAnalytics(ctx: UserScope, timeZone?: string
       .select()
       .from(studySessions)
       .where(and(eq(studySessions.userId, ctx.userId), gte(studySessions.startedAt, historyStart))),
-  ]);
-
-  const [dueFlashcardsRow, dueTopicsRow, quizStats, userRestDays] = await Promise.all([
     db
       .select({ value: count() })
       .from(flashcards)

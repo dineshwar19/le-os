@@ -114,29 +114,26 @@ export async function deleteGoal(ctx: UserScope, goalId: string) {
 // --- Learning Paths ---
 
 export async function listPathsWithProgress(ctx: UserScope) {
-  const paths = await db
-    .select()
-    .from(learningPaths)
-    .where(and(eq(learningPaths.userId, ctx.userId), isNull(learningPaths.deletedAt)))
-    .orderBy(asc(learningPaths.createdAt));
+  // None of these depend on each other, so they run together in one round trip.
+  const [paths, modules, chunks, activities] = await Promise.all([
+    db
+      .select()
+      .from(learningPaths)
+      .where(and(eq(learningPaths.userId, ctx.userId), isNull(learningPaths.deletedAt)))
+      .orderBy(asc(learningPaths.createdAt)),
+    db
+      .select()
+      .from(learningModules)
+      .where(eq(learningModules.userId, ctx.userId))
+      .orderBy(asc(learningModules.sortOrder)),
+    db
+      .select()
+      .from(learningChunks)
+      .where(and(eq(learningChunks.userId, ctx.userId), isNull(learningChunks.deletedAt)))
+      .orderBy(asc(learningChunks.sortOrder)),
+    db.select().from(learningActivities).where(eq(learningActivities.userId, ctx.userId)),
+  ]);
   if (paths.length === 0) return [];
-
-  const modules = await db
-    .select()
-    .from(learningModules)
-    .where(eq(learningModules.userId, ctx.userId))
-    .orderBy(asc(learningModules.sortOrder));
-
-  const chunks = await db
-    .select()
-    .from(learningChunks)
-    .where(and(eq(learningChunks.userId, ctx.userId), isNull(learningChunks.deletedAt)))
-    .orderBy(asc(learningChunks.sortOrder));
-
-  const activities = await db
-    .select()
-    .from(learningActivities)
-    .where(eq(learningActivities.userId, ctx.userId));
 
   // Group once, then assemble: O(rows) instead of O(paths × modules × chunks).
   const actsByChunk = groupBy(activities, (a) => a.chunkId);
@@ -193,55 +190,71 @@ export async function getPathTree(ctx: UserScope, pathId: string) {
 
   // Write at most once per hour per path, not on every GET.
   const staleBefore = new Date(Date.now() - LAST_ACCESSED_WRITE_INTERVAL_MS);
-  await db
-    .update(learningPaths)
-    .set({ lastAccessedAt: new Date() })
-    .where(
-      and(
-        eq(learningPaths.id, pathId),
-        eq(learningPaths.userId, ctx.userId),
-        or(isNull(learningPaths.lastAccessedAt), lt(learningPaths.lastAccessedAt, staleBefore))
-      )
-    );
 
-  const modules = await db
-    .select()
-    .from(learningModules)
-    .where(and(eq(learningModules.pathId, pathId), eq(learningModules.userId, ctx.userId)))
-    .orderBy(asc(learningModules.sortOrder), asc(learningModules.createdAt));
-  const moduleIds = modules.map((m) => m.id);
-
-  const chunks = moduleIds.length
-    ? await db
-        .select()
-        .from(learningChunks)
-        .where(
-          and(
-            eq(learningChunks.userId, ctx.userId),
-            isNull(learningChunks.deletedAt),
-            inArray(learningChunks.moduleId, moduleIds)
-          )
+  // One wave: the last-accessed update and every read are independent once the path is owned.
+  // Chunks, activities and dependencies join through the path, so they don't wait for the module list.
+  const [, modules, chunkRows, activityRows, depRows] = await Promise.all([
+    db
+      .update(learningPaths)
+      .set({ lastAccessedAt: new Date() })
+      .where(
+        and(
+          eq(learningPaths.id, pathId),
+          eq(learningPaths.userId, ctx.userId),
+          or(isNull(learningPaths.lastAccessedAt), lt(learningPaths.lastAccessedAt, staleBefore))
         )
-        .orderBy(asc(learningChunks.sortOrder), asc(learningChunks.createdAt))
-    : [];
-  const chunkIds = chunks.map((c) => c.id);
+      ),
+    db
+      .select()
+      .from(learningModules)
+      .where(and(eq(learningModules.pathId, pathId), eq(learningModules.userId, ctx.userId)))
+      .orderBy(asc(learningModules.sortOrder), asc(learningModules.createdAt)),
+    db
+      .select({ chunk: learningChunks })
+      .from(learningChunks)
+      .innerJoin(learningModules, eq(learningModules.id, learningChunks.moduleId))
+      .where(
+        and(
+          eq(learningModules.pathId, pathId),
+          eq(learningModules.userId, ctx.userId),
+          eq(learningChunks.userId, ctx.userId),
+          isNull(learningChunks.deletedAt)
+        )
+      )
+      .orderBy(asc(learningChunks.sortOrder), asc(learningChunks.createdAt)),
+    db
+      .select({ activity: learningActivities })
+      .from(learningActivities)
+      .innerJoin(learningChunks, eq(learningChunks.id, learningActivities.chunkId))
+      .innerJoin(learningModules, eq(learningModules.id, learningChunks.moduleId))
+      .where(
+        and(
+          eq(learningModules.pathId, pathId),
+          eq(learningModules.userId, ctx.userId),
+          eq(learningActivities.userId, ctx.userId),
+          isNull(learningChunks.deletedAt)
+        )
+      )
+      .orderBy(asc(learningActivities.sortOrder)),
+    db
+      .select({ dep: chunkDependencies })
+      .from(chunkDependencies)
+      .innerJoin(learningChunks, eq(learningChunks.id, chunkDependencies.chunkId))
+      .innerJoin(learningModules, eq(learningModules.id, learningChunks.moduleId))
+      .where(
+        and(
+          eq(learningModules.pathId, pathId),
+          eq(learningModules.userId, ctx.userId),
+          eq(chunkDependencies.userId, ctx.userId)
+        )
+      ),
+  ]);
 
-  const activities = chunkIds.length
-    ? await db
-        .select()
-        .from(learningActivities)
-        .where(and(eq(learningActivities.userId, ctx.userId), inArray(learningActivities.chunkId, chunkIds)))
-        .orderBy(asc(learningActivities.sortOrder))
-    : [];
+  const chunks = chunkRows.map((r) => r.chunk);
+  const activities = activityRows.map((r) => r.activity);
+  const dependencies = depRows.map((r) => r.dep);
 
-  const dependencies = chunkIds.length
-    ? await db
-        .select()
-        .from(chunkDependencies)
-        .where(and(eq(chunkDependencies.userId, ctx.userId), inArray(chunkDependencies.chunkId, chunkIds)))
-    : [];
-
-  // Prerequisites may live in another path, so resolve their titles by id.
+  // Prerequisites may live in another path, so resolve their titles by id (only when there are any).
   const prereqIds = [...new Set(dependencies.map((d) => d.prerequisiteChunkId))];
   const prereqChunks = prereqIds.length
     ? await db

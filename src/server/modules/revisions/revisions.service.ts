@@ -19,41 +19,37 @@ export type { UserScope } from "@/server/core/scope";
 
 export async function getDueRevisions(ctx: UserScope) {
   const now = new Date();
-  const dueCards = await db
-    .select()
-    .from(flashcards)
-    .where(and(eq(flashcards.userId, ctx.userId), lte(flashcards.nextReviewAt, now)))
-    .orderBy(asc(flashcards.nextReviewAt));
-
-  const [{ value: allFlashcardsCount }] = await db
-    .select({ value: count() })
-    .from(flashcards)
-    .where(eq(flashcards.userId, ctx.userId));
-
-  const schedules = await db
-    .select()
-    .from(revisionSchedules)
-    .where(eq(revisionSchedules.userId, ctx.userId))
-    .orderBy(asc(revisionSchedules.nextReviewAt));
-
-  const chunks = await db
-    .select({ id: learningChunks.id, title: learningChunks.title, status: learningChunks.status })
-    .from(learningChunks)
-    .where(eq(learningChunks.userId, ctx.userId));
+  // These queries are independent, so they run together in one round trip.
+  const [dueCards, [{ value: allFlashcardsCount }], schedules, chunks, allQuizzes, recentAttempts] =
+    await Promise.all([
+      db
+        .select()
+        .from(flashcards)
+        .where(and(eq(flashcards.userId, ctx.userId), lte(flashcards.nextReviewAt, now)))
+        .orderBy(asc(flashcards.nextReviewAt)),
+      db.select({ value: count() }).from(flashcards).where(eq(flashcards.userId, ctx.userId)),
+      db
+        .select()
+        .from(revisionSchedules)
+        .where(eq(revisionSchedules.userId, ctx.userId))
+        .orderBy(asc(revisionSchedules.nextReviewAt)),
+      db
+        .select({ id: learningChunks.id, title: learningChunks.title, status: learningChunks.status })
+        .from(learningChunks)
+        .where(eq(learningChunks.userId, ctx.userId)),
+      db
+        .select()
+        .from(quizzes)
+        .where(eq(quizzes.userId, ctx.userId))
+        .orderBy(desc(quizzes.createdAt)),
+      db
+        .select()
+        .from(quizAttempts)
+        .where(eq(quizAttempts.userId, ctx.userId))
+        .orderBy(desc(quizAttempts.completedAt))
+        .limit(20),
+    ]);
   const chunkMap = new Map(chunks.map((c) => [c.id, c]));
-
-  const allQuizzes = await db
-    .select()
-    .from(quizzes)
-    .where(eq(quizzes.userId, ctx.userId))
-    .orderBy(desc(quizzes.createdAt));
-
-  const recentAttempts = await db
-    .select()
-    .from(quizAttempts)
-    .where(eq(quizAttempts.userId, ctx.userId))
-    .orderBy(desc(quizAttempts.completedAt))
-    .limit(20);
 
   return {
     dueFlashcards: dueCards.map((c) => ({

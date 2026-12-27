@@ -23,6 +23,12 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 14,
     updateAge: 60 * 60 * 24,
+    // Keep a signed copy of the session in a cookie for 5 minutes, so most requests skip the
+    // database session lookup. A session revoked elsewhere can stay valid for up to this window.
+    cookieCache: {
+      enabled: true,
+      maxAge: 60 * 5,
+    },
   },
   // Brute-force protection on auth endpoints (per IP and path).
   rateLimit: {
